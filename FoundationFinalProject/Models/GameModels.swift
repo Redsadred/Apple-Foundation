@@ -23,6 +23,12 @@ struct PlatformItem: Identifiable, Hashable {
     let url: String
 }
 
+struct LinkedEntity: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let url: String
+}
+
 struct GenreItem: Identifiable, Hashable {
     let id = UUID()
     let name: String
@@ -39,6 +45,8 @@ struct Game: Identifiable, Hashable {
     let screenshotsURL: [String]
     let developer: String
     let publisher: String
+    var developerLinks: [LinkedEntity] = []
+    var publisherLinks: [LinkedEntity] = []
     let platforms: [PlatformItem]
     let releaseDate: String
     let description: String

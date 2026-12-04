@@ -157,14 +157,22 @@ class NotionViewModel: ObservableObject {
         let thumbnail = imageURLs.first ?? ""
         let screenshots = imageURLs.count > 1 ? Array(imageURLs.dropFirst()) : imageURLs
 
-        let developerNames = (props.desenvolvedora?.relation ?? [])
-            .compactMap { devMap[$0.id]?.nomeText }
-            .filter { !$0.isEmpty }
+        let developerLinks = (props.desenvolvedora?.relation ?? [])
+            .compactMap { relation -> LinkedEntity? in
+                guard let entity = devMap[relation.id], !entity.nomeText.isEmpty else { return nil }
+                return LinkedEntity(id: relation.id, name: entity.nomeText, url: entity.urlText)
+            }
+
+        let publisherLinks = (props.distribuidora?.relation ?? [])
+            .compactMap { relation -> LinkedEntity? in
+                guard let entity = pubMap[relation.id], !entity.nomeText.isEmpty else { return nil }
+                return LinkedEntity(id: relation.id, name: entity.nomeText, url: entity.urlText)
+            }
+
+        let developerNames = developerLinks.map(\.name)
             .joined(separator: ", ")
 
-        let publisherNames = (props.distribuidora?.relation ?? [])
-            .compactMap { pubMap[$0.id]?.nomeText }
-            .filter { !$0.isEmpty }
+        let publisherNames = publisherLinks.map(\.name)
             .joined(separator: ", ")
 
         let resolvedPlatforms: [PlatformItem] = (props.plataformas?.relation ?? []).compactMap { rel in
@@ -192,6 +200,8 @@ class NotionViewModel: ObservableObject {
             screenshotsURL: screenshots,
             developer: developerNames.isEmpty ? "Desconhecida" : developerNames,
             publisher: publisherNames.isEmpty ? "Independente" : publisherNames,
+            developerLinks: developerLinks,
+            publisherLinks: publisherLinks,
             platforms: resolvedPlatforms,
             releaseDate: formattedDate,
             description: synopsis,
