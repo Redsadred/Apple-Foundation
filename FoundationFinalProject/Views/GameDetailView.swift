@@ -3,6 +3,7 @@ import SwiftUI
 struct GameDetailView: View {
     let game: Game
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
     @State private var isDescriptionExpanded = false
     @State private var sharePreviewImage: Image?
     
@@ -13,6 +14,49 @@ struct GameDetailView: View {
     // Define se a sinopse é longa o suficiente para precisar do botão "..."
     private var isLongDescription: Bool {
         game.description.count > 160
+    }
+    
+    // Verifica se a data de lançamento é futura (usa game.section do NotionViewModel ou analisa releaseDate)
+    private var isUpcomingRelease: Bool {
+        if game.section == .emBreve {
+            return true
+        }
+        
+        let trimmed = game.releaseDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+        
+        if lowercased.contains("breve") || lowercased.contains("soon") || lowercased == "tba" {
+            return true
+        }
+        
+        let formats = ["dd/MMM/yyyy", "dd/MM/yyyy", "yyyy-MM-dd", "dd-MM-yyyy", "d 'de' MMMM 'de' yyyy"]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "pt_BR")
+        
+        for format in formats {
+            formatter.dateFormat = format
+            if let releaseDate = formatter.date(from: lowercased) ?? formatter.date(from: trimmed) {
+                return Calendar.current.startOfDay(for: releaseDate) > Calendar.current.startOfDay(for: Date())
+            }
+        }
+        
+        return false
+    }
+    
+    // Plataformas com URL válida vindas do Notion
+    private var buyablePlatforms: [(name: String, url: URL)] {
+        game.platforms.compactMap { platform in
+            guard let url = sanitizeURL(platform.url) else { return nil }
+            return (name: platform.name, url: url)
+        }
+    }
+    
+    // URL principal da loja
+    private var validStoreURL: URL? {
+        if let firstPlatformURL = buyablePlatforms.first?.url {
+            return firstPlatformURL
+        }
+        return sanitizeURL(game.storeURL)
     }
     
     // Preview usado na folha de compartilhamento (Nome + Imagem ao lado)
@@ -44,8 +88,8 @@ struct GameDetailView: View {
                         
                         Spacer()
                         
-                        // Ícone de compartilhar (3 bolinhas conectadas) com preview da imagem
-                        if let shareURL = URL(string: game.storeURL), !game.storeURL.isEmpty {
+                        // Ícone de compartilhar com preview da imagem
+                        if let shareURL = validStoreURL {
                             ShareLink(
                                 item: shareURL,
                                 subject: Text(game.fullTitle),
@@ -100,14 +144,24 @@ struct GameDetailView: View {
                         .padding(.horizontal, 16)
                     }
                     
-                    // FAIXA ETÁRIA E CLASSIFICAÇÃO LOGO ABAIXO DAS IMAGENS
-                    HStack(spacing: 16) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "star.fill")
-                                .foregroundColor(.yellow)
-                            Text(String(format: "%.1f", game.rating))
-                                .fontWeight(.bold)
-                                .foregroundColor(.white)
+                    // CLASSIFICAÇÃO (OU "EM BREVE"), FAIXA ETÁRIA E BOTÃO "ONDE COMPRAR"
+                    HStack(spacing: 12) {
+                        if isUpcomingRelease {
+                            Text("Em Breve")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundColor(.cyan)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.cyan.opacity(0.15))
+                                .clipShape(Capsule())
+                        } else {
+                            HStack(spacing: 6) {
+                                Image(systemName: "star.fill")
+                                    .foregroundColor(.yellow)
+                                Text(String(format: "%.1f", game.rating))
+                                    .fontWeight(.bold)
+                                    .foregroundColor(.white)
+                            }
                         }
                         
                         Text(game.ageRating)
@@ -116,6 +170,10 @@ struct GameDetailView: View {
                             .frame(width: 28, height: 28)
                             .background(ageRatingColor(for: game.ageRating))
                             .clipShape(RoundedRectangle(cornerRadius: 6))
+                        
+                        Spacer()
+                        
+                        whereToBuyButton
                     }
                     .padding(.horizontal, 16)
                     
@@ -150,24 +208,6 @@ struct GameDetailView: View {
                         infoRow(label: "Data de lançamento:", value: game.releaseDate, isLink: false)
                     }
                     .padding(.horizontal, 16)
-                    
-                    // BOTÃO ONDE COMPRAR
-                    if let url = URL(string: game.storeURL), !game.storeURL.isEmpty {
-                        HStack {
-                            Spacer()
-                            Link(destination: url) {
-                                Text("Onde comprar")
-                                    .font(.system(size: 16, weight: .bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 26)
-                                    .padding(.vertical, 12)
-                                    .background(Color.cardDark)
-                                    .clipShape(Capsule())
-                            }
-                            Spacer()
-                        }
-                        .padding(.top, 8)
-                    }
                 }
                 .padding(.bottom, 100)
             }
@@ -242,6 +282,65 @@ struct GameDetailView: View {
         }
     }
     
+    // MARK: - Botão "Onde comprar"
+    @ViewBuilder
+    private var whereToBuyButton: some View {
+        if buyablePlatforms.count > 1 {
+            // Se houver mais de uma plataforma com URL no Notion, exibe um menu com as lojas
+            Menu {
+                ForEach(buyablePlatforms, id: \.name) { platform in
+                    Button {
+                        openURL(platform.url)
+                    } label: {
+                        Label(platform.name, systemImage: "safari")
+                    }
+                }
+            } label: {
+                buyButtonLabel(hasArrow: true)
+            }
+        } else if let url = validStoreURL {
+            // Se houver apenas uma URL, abre diretamente
+            Link(destination: url) {
+                buyButtonLabel(hasArrow: false)
+            }
+        } else {
+            // Fallback visível caso a coluna URL no banco de Plataformas do Notion esteja vazia
+            Button {
+                print("Nenhuma URL cadastrada nas plataformas do jogo: \(game.fullTitle)")
+            } label: {
+                buyButtonLabel(hasArrow: false)
+                    .opacity(0.6)
+            }
+        }
+    }
+    
+    private func buyButtonLabel(hasArrow: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text("Onde comprar")
+            if hasArrow {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 11, weight: .bold))
+            }
+        }
+        .font(.system(size: 14, weight: .bold))
+        .foregroundColor(.white)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.cardDark)
+        .clipShape(Capsule())
+    }
+    
+    private func sanitizeURL(_ raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        
+        if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
+            return URL(string: trimmed)
+        } else {
+            return URL(string: "https://\(trimmed)")
+        }
+    }
+    
     private func closeZoom() {
         withAnimation(.easeOut(duration: 0.2)) {
             selectedScreenshotURL = nil
@@ -264,9 +363,9 @@ struct GameDetailView: View {
         }
     }
     
-    // Visual do botão de compartilhar no topo (3 bolinhas conectadas)
+    // Visual do botão de compartilhar no topo
     private var shareIconButton: some View {
-        Image(systemName: "point.3.connected.trianglepath.dotted")
+        Image(systemName: "square.and.arrow.up")
             .font(.system(size: 17, weight: .bold))
             .foregroundColor(.black)
             .frame(width: 40, height: 40)

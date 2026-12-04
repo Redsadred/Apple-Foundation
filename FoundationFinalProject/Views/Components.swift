@@ -5,6 +5,33 @@ struct GameCardView: View {
     let game: Game
     var width: CGFloat = 175
 
+    // Verifica se o jogo ainda não foi lançado (via seção do NotionViewModel ou data futura)
+    private var isUpcomingRelease: Bool {
+        if game.section == .emBreve {
+            return true
+        }
+
+        let trimmed = game.releaseDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        let lowercased = trimmed.lowercased()
+
+        if lowercased.contains("breve") || lowercased.contains("soon") || lowercased == "tba" {
+            return true
+        }
+
+        let formats = ["dd/MMM/yyyy", "dd/MM/yyyy", "yyyy-MM-dd", "dd-MM-yyyy", "d 'de' MMMM 'de' yyyy"]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "pt_BR")
+
+        for format in formats {
+            formatter.dateFormat = format
+            if let releaseDate = formatter.date(from: lowercased) ?? formatter.date(from: trimmed) {
+                return Calendar.current.startOfDay(for: releaseDate) > Calendar.current.startOfDay(for: Date())
+            }
+        }
+
+        return false
+    }
+
     var body: some View {
         NavigationLink(value: game) {
             VStack(alignment: .leading, spacing: 8) {
@@ -37,15 +64,26 @@ struct GameCardView: View {
                         .foregroundColor(.white)
                         .lineLimit(1)
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
-                    Image(systemName: "star.fill")
-                        .font(.system(size: 12))
-                        .foregroundColor(.yellow)
+                    if isUpcomingRelease {
+                        Text("Em Breve")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundColor(.cyan)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Color.cyan.opacity(0.15))
+                            .clipShape(Capsule())
+                            .fixedSize()
+                    } else {
+                        Image(systemName: "star.fill")
+                            .font(.system(size: 12))
+                            .foregroundColor(.yellow)
 
-                    Text(String(format: "%.1f", game.rating))
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundColor(.white.opacity(0.9))
+                        Text(String(format: "%.1f", game.rating))
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundColor(.white.opacity(0.9))
+                    }
                 }
                 .frame(width: width)
             }

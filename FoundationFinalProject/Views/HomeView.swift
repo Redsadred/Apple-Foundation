@@ -6,9 +6,10 @@ struct HomeView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 26) {
-                Text("JogAjuda")
-                    .font(.custom("Bragan", size: 34))
-                    .foregroundColor(.white)
+                Image("JogAjuda")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 44) // Ajuste a altura conforme o tamanho desejado
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.vertical, 8)
                     .padding(.horizontal, 6)
