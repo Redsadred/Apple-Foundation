@@ -143,7 +143,7 @@ enum SampleData {
             ageRating: "16",
             storeURL: "https://apps.apple.com/app/balatro/id6453958888",
             genres: ["Jogo de cartas", "Estratégia", "Arcade", "Indie"],
-            section: .novos
+            section: .lancadosNesteAno
         ),
         Game(
             id: "sample-wilds",
@@ -162,7 +162,7 @@ enum SampleData {
             ageRating: "16",
             storeURL: "https://apps.apple.com/app/monster-hunter-wilds/id6453958889",
             genres: ["Ação", "Aventura", "Survival"],
-            section: .novos
+            section: .lancadosNesteAno
         ),
         Game(
             id: "sample-cozy",
@@ -181,7 +181,7 @@ enum SampleData {
             ageRating: "L",
             storeURL: "https://apps.apple.com/app/cozy-grove/id1510738634",
             genres: ["Casual", "Simulação", "Indie"],
-            section: .novos
+            section: .lancadosNesteAno
         ),
         Game(
             id: "sample-hollow",

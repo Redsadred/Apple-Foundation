@@ -259,9 +259,8 @@ class NotionViewModel: ObservableObject {
         if releaseDay > today {
             return .emBreve
         }
-        if let sixtyDaysAgo = calendar.date(byAdding: .day, value: -60, to: today),
-           releaseDay >= sixtyDaysAgo {
-            return .novos
+        if calendar.component(.year, from: releaseDay) == calendar.component(.year, from: today) {
+            return .lancadosNesteAno
         }
         return .populares
     }

@@ -11,7 +11,7 @@ extension Color {
 // Seções da tela inicial (rawValue usado como título da seção)
 enum GameSection: String, CaseIterable, Identifiable {
     case populares = "Populares"
-    case novos = "Novos"
+    case lancadosNesteAno = "Lançados neste ano"
     case emBreve = "Em Breve"
 
     var id: String { rawValue }
