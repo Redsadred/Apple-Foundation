@@ -55,22 +55,22 @@ class NotionViewModel: ObservableObject {
         defer { isLoading = false }
 
         do {
-            // 1. Busca os 4 bancos de dados em paralelo
+            // 1. Busca os bancos de dados em paralelo
             async let gamesTask = queryDatabase(databaseId: gamesDatabaseId, type: NotionGamePage.self)
             async let devsTask = (try? queryDatabase(databaseId: developersDatabaseId, type: NotionEntityPage.self)) ?? []
             async let pubsTask = (try? queryDatabase(databaseId: publishersDatabaseId, type: NotionEntityPage.self)) ?? []
-            async let platsTask = (try? queryDatabase(databaseId: platformsDatabaseId, type: NotionEntityPage.self)) ?? []
+            async let platformsTask = queryDatabase(databaseId: platformsDatabaseId, type: NotionEntityPage.self)
 
-            let (gamePages, devPages, pubPages, platPages) = try await (gamesTask, devsTask, pubsTask, platsTask)
+            let (gamePages, devPages, pubPages, platformPages) = try await (gamesTask, devsTask, pubsTask, platformsTask)
 
             // 2. Cria dicionários de lookup (ID -> Nome e URL) para resolver as relações
             let devMap = Dictionary(uniqueKeysWithValues: devPages.map { ($0.id, $0.properties) })
             let pubMap = Dictionary(uniqueKeysWithValues: pubPages.map { ($0.id, $0.properties) })
-            let platMap = Dictionary(uniqueKeysWithValues: platPages.map { ($0.id, $0.properties) })
+            let platformMap = Dictionary(uniqueKeysWithValues: platformPages.map { ($0.id, $0.properties) })
 
             // 3. Mapeia cada página do Notion para o struct Game
             self.games = gamePages.map { page in
-                mapToGame(page: page, devMap: devMap, pubMap: pubMap, platMap: platMap)
+                mapToGame(page: page, devMap: devMap, pubMap: pubMap, platMap: platformMap)
             }
         } catch {
             self.errorMessage = "Erro ao buscar no Notion: \(error.localizedDescription)"
@@ -95,14 +95,26 @@ class NotionViewModel: ObservableObject {
             throw URLError(.badURL)
         }
 
-        var request = makeRequest(url: url, method: "POST")
-        request.httpBody = Data("{}".utf8)
+        var allResults: [T] = []
+        var cursor: String?
 
-        let (data, response) = try await URLSession.shared.data(for: request)
-        try validate(response: response, data: data)
+        repeat {
+            var request = makeRequest(url: url, method: "POST")
+            var body: [String: String] = [:]
+            if let cursor {
+                body["start_cursor"] = cursor
+            }
+            request.httpBody = try JSONSerialization.data(withJSONObject: body)
 
-        let decoded = try JSONDecoder().decode(NotionQueryResponse<T>.self, from: data)
-        return decoded.results
+            let (data, response) = try await URLSession.shared.data(for: request)
+            try validate(response: response, data: data)
+
+            let decoded = try JSONDecoder().decode(NotionQueryResponse<T>.self, from: data)
+            allResults.append(contentsOf: decoded.results)
+            cursor = decoded.hasMore == true ? decoded.nextCursor : nil
+        } while cursor != nil
+
+        return allResults
     }
 
     private func resolveDataSourceId(for databaseId: String) async throws -> String {
@@ -150,7 +162,7 @@ class NotionViewModel: ObservableObject {
     ) -> Game {
         let props = page.properties
 
-        let fullTitle = props.nome?.title.map(\.plainText).joined() ?? "Sem Título"
+        let fullTitle = (props.nomeDoJogo ?? props.nome)?.title.map(\.plainText).joined() ?? "Sem Título"
         let shortTitle = fullTitle.count > 18 ? String(fullTitle.prefix(15)) + "..." : fullTitle
 
         let imageURLs = props.foto?.files.compactMap { $0.url } ?? []
@@ -189,7 +201,7 @@ class NotionViewModel: ObservableObject {
         let ageRating = props.classificacao?.stringValue ?? "L"
         let rating = props.avaliacao?.numericValue ?? 0.0
         let gameGenres = props.genero?.multiSelect.map(\.name) ?? []
-        let section = determineSection(rawDate: rawDate, rating: rating)
+        let section = determineSection(rawDate: rawDate)
 
         return Game(
             id: page.id,
@@ -229,19 +241,27 @@ class NotionViewModel: ObservableObject {
         return outputFormatter.string(from: date).lowercased()
     }
 
-    private func determineSection(rawDate: String, rating: Double) -> GameSection {
+    private func determineSection(rawDate: String) -> GameSection {
+        let normalizedDate = rawDate.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalizedDate.isEmpty else { return .emBreve }
+
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
 
-        if let releaseDate = formatter.date(from: String(rawDate.prefix(10))) {
-            if releaseDate > Date() {
-                return .emBreve
-            }
-            if let sixtyDaysAgo = Calendar.current.date(byAdding: .day, value: -60, to: Date()),
-               releaseDate >= sixtyDaysAgo {
-                return .novos
-            }
+        guard let releaseDate = formatter.date(from: String(normalizedDate.prefix(10))) else {
+            return .emBreve
+        }
+
+        let calendar = Calendar.current
+        let releaseDay = calendar.startOfDay(for: releaseDate)
+        let today = calendar.startOfDay(for: Date())
+        if releaseDay > today {
+            return .emBreve
+        }
+        if let sixtyDaysAgo = calendar.date(byAdding: .day, value: -60, to: today),
+           releaseDay >= sixtyDaysAgo {
+            return .novos
         }
         return .populares
     }
@@ -262,6 +282,14 @@ nonisolated struct NotionDatabaseInfo: Decodable {
 
 nonisolated struct NotionQueryResponse<T: Decodable>: Decodable {
     let results: [T]
+    let hasMore: Bool?
+    let nextCursor: String?
+
+    enum CodingKeys: String, CodingKey {
+        case results
+        case hasMore = "has_more"
+        case nextCursor = "next_cursor"
+    }
 }
 
 nonisolated struct NotionGamePage: Decodable {
@@ -271,6 +299,7 @@ nonisolated struct NotionGamePage: Decodable {
 
 nonisolated struct NotionGameProperties: Decodable {
     let nome: NotionTitleProperty?
+    let nomeDoJogo: NotionTitleProperty?
     let foto: NotionFilesProperty?
     let desenvolvedora: NotionRelationProperty?
     let distribuidora: NotionRelationProperty?
@@ -283,6 +312,7 @@ nonisolated struct NotionGameProperties: Decodable {
 
     enum CodingKeys: String, CodingKey {
         case nome = "Nome"
+        case nomeDoJogo = "Nome do jogo"
         case foto = "Foto"
         case desenvolvedora = "Desenvolvedora"
         case distribuidora = "Distribuidora"
@@ -304,6 +334,25 @@ nonisolated struct NotionEntityProperties: Decodable {
     let nome: NotionTitleProperty?
     let urlProp: NotionFlexibleURLProperty?
 
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: NotionDynamicKey.self)
+        nome = Self.decodeFirst(NotionTitleProperty.self, keys: ["Nome", "Name", "Plataforma", "Platform"], from: container)
+        urlProp = Self.decodeFirst(NotionFlexibleURLProperty.self, keys: ["URL", "Url", "Link", "Loja"], from: container)
+    }
+
+    private static func decodeFirst<T: Decodable>(
+        _ type: T.Type,
+        keys: [String],
+        from container: KeyedDecodingContainer<NotionDynamicKey>
+    ) -> T? {
+        for keyName in keys {
+            guard let key = NotionDynamicKey(stringValue: keyName),
+                  let value = try? container.decode(T.self, forKey: key) else { continue }
+            return value
+        }
+        return nil
+    }
+
     var nomeText: String {
         nome?.title.map(\.plainText).joined() ?? ""
     }
@@ -316,6 +365,14 @@ nonisolated struct NotionEntityProperties: Decodable {
         case nome = "Nome"
         case urlProp = "URL"
     }
+}
+
+nonisolated struct NotionDynamicKey: CodingKey {
+    let stringValue: String
+    let intValue: Int? = nil
+
+    init?(stringValue: String) { self.stringValue = stringValue }
+    init?(intValue: Int) { return nil }
 }
 
 // MARK: - Tipos de Propriedades do Notion

@@ -50,15 +50,15 @@ struct GameDetailView: View {
     // Opções válidas para a sheet "Onde comprar"
     private var purchaseOptions: [(id: String, name: String, url: URL)] {
         let validPlatforms: [(id: String, name: String, url: URL)] = game.platforms.compactMap { platform in
-            guard let url = sanitizeURL(platform.url) else { return nil }
-            return (id: platform.id, name: platform.name, url: url)
+            guard let url = sanitizeURL(platform.url), platformURLMatches(url, platformName: platform.name) else { return nil }
+            return (id: platform.id, name: platformDisplayName(for: platform.name), url: url)
         }
         
         if !validPlatforms.isEmpty {
             return validPlatforms
         }
         
-        if let storeURL = sanitizeURL(game.storeURL) {
+        if game.platforms.isEmpty, let storeURL = sanitizeURL(game.storeURL) {
             return [(id: "store", name: "Abrir loja", url: storeURL)]
         }
         
@@ -336,12 +336,17 @@ struct GameDetailView: View {
                     List(purchaseOptions, id: \.id) { option in
                         Link(destination: option.url) {
                             HStack {
+                                platformIcon(for: option.name)
+
                                 Text(option.name)
+                                    .font(.system(size: 20, weight: .semibold))
+
                                 Spacer()
-                                Image(systemName: "arrow.up.right")
-                                    .font(.system(size: 13, weight: .semibold))
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 20, weight: .medium))
                                     .foregroundStyle(.secondary)
                             }
+                            .contentShape(Rectangle())
                         }
                     }
                 }
@@ -370,6 +375,74 @@ struct GameDetailView: View {
         } else {
             return URL(string: "https://\(trimmed)")
         }
+    }
+
+    @ViewBuilder
+    private func platformIcon(for platformName: String) -> some View {
+        let name = platformName.lowercased()
+        if name.contains("playstation") || name.hasPrefix("ps ") || name == "ps4" || name == "ps5" {
+            Image(systemName: "playstation.logo")
+                .font(.system(size: 34, weight: .regular))
+                .frame(width: 48, height: 44)
+                .foregroundStyle(.primary)
+        } else if name.contains("xbox") {
+            Image(systemName: "xbox.logo")
+                .font(.system(size: 34, weight: .regular))
+                .frame(width: 48, height: 44)
+                .foregroundStyle(.primary)
+        } else if name.contains("nintendo") || name.contains("switch") {
+            HStack(spacing: 3) {
+                RoundedRectangle(cornerRadius: 9)
+                    .frame(width: 17, height: 34)
+                    .overlay(alignment: .top) {
+                        Circle().fill(.white).frame(width: 5, height: 5).padding(.top, 7)
+                    }
+                RoundedRectangle(cornerRadius: 9)
+                    .frame(width: 17, height: 34)
+                    .overlay(alignment: .bottom) {
+                        Circle().fill(.white).frame(width: 5, height: 5).padding(.bottom, 7)
+                    }
+            }
+            .frame(width: 48, height: 44)
+            .foregroundStyle(.primary)
+        } else if name.contains("steam") {
+            Image("SteamLogo")
+                .resizable()
+                .renderingMode(.template)
+                .scaledToFit()
+                .frame(width: 40, height: 38)
+                .frame(width: 48, height: 44)
+                .foregroundStyle(.primary)
+        } else {
+            Image(systemName: "gamecontroller.fill")
+                .font(.system(size: 30, weight: .regular))
+                .frame(width: 48, height: 44)
+                .foregroundStyle(.primary)
+        }
+    }
+
+    private func platformDisplayName(for platformName: String) -> String {
+        let name = platformName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if name.hasPrefix("steam") { return "Steam" }
+        if name.hasPrefix("playstation") || name.hasPrefix("ps ") || name == "ps4" || name == "ps5" {
+            return "PlayStation"
+        }
+        if name.hasPrefix("nintendo") || name.hasPrefix("switch") { return "Nintendo Switch" }
+        if name.hasPrefix("xbox") { return "Xbox" }
+        return platformName
+    }
+
+    private func platformURLMatches(_ url: URL, platformName: String) -> Bool {
+        let name = platformName.lowercased()
+        let host = (url.host ?? "").lowercased()
+
+        if name.hasPrefix("steam") { return host.contains("steampowered.com") }
+        if name.hasPrefix("playstation") || name.hasPrefix("ps ") || name == "ps4" || name == "ps5" {
+            return host.contains("playstation.com")
+        }
+        if name.hasPrefix("nintendo") || name.hasPrefix("switch") { return host.contains("nintendo.com") }
+        if name.hasPrefix("xbox") { return host.contains("xbox.com") }
+        return true
     }
     
     private func closeZoom() {
